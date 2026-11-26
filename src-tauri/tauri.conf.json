@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Ace",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "identifier": "com.foxolf.ace",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -45,9 +45,9 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFGRTYzM0ZBNzc1ODdDNjAKUldSZ2ZGaDMralBtSDdUUWtlVldXQklUeERzN2hjbUc4dU1OT1ZidzhoR21NcnJrTG9jVGtWZGIK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENBNEM3NUU5RkJGN0Y0RjAKUldUdzlQZjc2WFZNeWtmM1U3bzZYVG1MQ1dvN3E5N3FzYjdxclpxa0tjNnh4UjJKSmlHdFJIeHIK",
       "endpoints": [
-        "https://github.com/shookapic/Ace/releases/latest/download/latest.json"
+        "https://github.com/SujanTheMagician/Ace/releases/latest/download/latest.json"
       ]
     }
   }
