@@ -104,6 +104,7 @@ fn show_main_window(app: &tauri::AppHandle) {
     let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_focus();
+    window::effects::reassert_stealth(&window.as_ref().window());
 }
 
 fn hide_main_window(app: &tauri::AppHandle) {
@@ -191,6 +192,18 @@ pub fn run() {
                 })
                 .build(),
         )
+        .on_window_event(|window, event| {
+            // Tauri rewrites window styles on these; put stealth back.
+            if matches!(
+                event,
+                tauri::WindowEvent::Focused(_)
+                    | tauri::WindowEvent::Resized(_)
+                    | tauri::WindowEvent::ScaleFactorChanged { .. }
+                    | tauri::WindowEvent::ThemeChanged(_)
+            ) {
+                window::effects::reassert_stealth(window);
+            }
+        })
         .manage(ShortcutBindings::default())
         .manage(ClickThroughState::default())
         .manage(chat::ClaudeWebSession::default())

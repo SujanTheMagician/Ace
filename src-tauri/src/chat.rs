@@ -124,7 +124,9 @@ pub async fn open_file_preview(
     }
 
     if let Some(w) = app.get_webview_window("file-preview") {
-        let _ = w.set_title(&format!("{name} — Ace"));
+        if !crate::window::effects::is_stealth() {
+            let _ = w.set_title(&format!("{name} — Ace"));
+        }
         let _ = w.show();
         let _ = w.set_focus();
         let _ = app.emit_to("file-preview", "preview://update", ());

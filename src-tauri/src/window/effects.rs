@@ -6,9 +6,14 @@ use tauri::{command, WebviewWindow};
 /// (file preview) can match it when they open.
 static STEALTH: AtomicBool = AtomicBool::new(true);
 
+/// Whether stealth (capture-hidden) is currently requested.
+pub fn is_stealth() -> bool {
+    STEALTH.load(Ordering::Relaxed)
+}
+
 /// Applies the current stealth state to a newly created secondary window.
 pub fn apply_current_stealth(window: &WebviewWindow) -> Result<(), String> {
-    let hidden = STEALTH.load(Ordering::Relaxed);
+    let hidden = is_stealth();
     #[cfg(target_os = "windows")]
     {
         windows_impl::set_capture_hidden(window, hidden)?;
@@ -22,6 +27,25 @@ pub fn apply_current_stealth(window: &WebviewWindow) -> Result<(), String> {
         let _ = (window, hidden);
     }
     Ok(())
+}
+
+/// Re-asserts stealth on a window if the OS-level state has drifted. Tauri's
+/// windowing layer rewrites a window's extended style on show/focus/state
+/// changes, which strips our tool-window bit and can reset display affinity,
+/// so this runs from window events. Cheap no-op when nothing changed.
+pub fn reassert_stealth(window: &tauri::Window) {
+    #[cfg(target_os = "windows")]
+    {
+        if is_stealth() {
+            if let Ok(h) = window.hwnd() {
+                windows_impl::apply_raw(windows::Win32::Foundation::HWND(h.0), true);
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = window;
+    }
 }
 
 /// Sets the true OS-level window alpha (not CSS opacity), so the whole
@@ -92,9 +116,11 @@ pub fn set_capture_hidden(window: WebviewWindow, hidden: bool) -> Result<(), Str
 #[cfg(target_os = "windows")]
 mod windows_impl {
     use tauri::WebviewWindow;
+    use windows::core::w;
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowDisplayAffinity,
+        GetWindowDisplayAffinity, GetWindowLongPtrW, GetWindowTextLengthW,
+        SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowTextW,
         SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, LWA_ALPHA, SWP_FRAMECHANGED,
         SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WDA_EXCLUDEFROMCAPTURE,
         WDA_NONE, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
@@ -119,18 +145,18 @@ mod windows_impl {
         Ok(())
     }
 
-    pub fn set_capture_hidden(window: &WebviewWindow, hidden: bool) -> Result<(), String> {
-        let hwnd = hwnd(window)?;
-        let affinity = if hidden {
-            WDA_EXCLUDEFROMCAPTURE
-        } else {
-            WDA_NONE
-        };
+    /// Applies (or removes) stealth on a raw window handle. Idempotent: only
+    /// touches state that differs, so it is safe to call from window events.
+    pub fn apply_raw(hwnd: HWND, hidden: bool) {
         unsafe {
-            SetWindowDisplayAffinity(hwnd, affinity).map_err(|e| e.to_string())?;
+            let want = if hidden { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+            let mut cur: u32 = u32::MAX;
+            let _ = GetWindowDisplayAffinity(hwnd, &mut cur);
+            if cur != want.0 {
+                let _ = SetWindowDisplayAffinity(hwnd, want);
+            }
 
-            // Tool-window style: no taskbar button, not in Alt+Tab, and skipped
-            // by WebRTC's window enumeration (Chrome's "Window" share tab).
+            // Tool-window style: no taskbar button and not in Alt+Tab.
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             let tool = WS_EX_TOOLWINDOW.0 as isize;
             let app = WS_EX_APPWINDOW.0 as isize;
@@ -147,6 +173,20 @@ mod windows_impl {
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
                 );
             }
+
+            // Browser share pickers (Chrome/Edge via WebRTC) skip untitled
+            // windows, so blank the title while stealthed.
+            if hidden && GetWindowTextLengthW(hwnd) > 0 {
+                let _ = SetWindowTextW(hwnd, w!(""));
+            }
+        }
+    }
+
+    pub fn set_capture_hidden(window: &WebviewWindow, hidden: bool) -> Result<(), String> {
+        let hwnd = hwnd(window)?;
+        apply_raw(hwnd, hidden);
+        if !hidden {
+            let _ = window.set_title("Ace");
         }
         // The shell caches taskbar tabs; update it directly too.
         let _ = window.set_skip_taskbar(hidden);
