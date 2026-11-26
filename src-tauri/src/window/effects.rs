@@ -1,4 +1,28 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use tauri::{command, WebviewWindow};
+
+/// Last stealth state requested for the main window, so secondary windows
+/// (file preview) can match it when they open.
+static STEALTH: AtomicBool = AtomicBool::new(true);
+
+/// Applies the current stealth state to a newly created secondary window.
+pub fn apply_current_stealth(window: &WebviewWindow) -> Result<(), String> {
+    let hidden = STEALTH.load(Ordering::Relaxed);
+    #[cfg(target_os = "windows")]
+    {
+        windows_impl::set_capture_hidden(window, hidden)?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        macos_impl::set_capture_hidden(window, hidden)?;
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        let _ = (window, hidden);
+    }
+    Ok(())
+}
 
 /// Sets the true OS-level window alpha (not CSS opacity), so the whole
 /// composited window becomes see-through rather than just its content fading.
@@ -27,8 +51,22 @@ pub fn set_window_opacity(window: WebviewWindow, alpha: f64) -> Result<(), Strin
 
 /// Excludes (or re-includes) the window from screenshots, screen shares, and
 /// screen recordings, while it remains fully visible/interactive locally.
+/// On Windows, stealth also drops the taskbar button and keeps the window out of
+/// Alt+Tab and browser "share a window" pickers (Chrome/Meet/Zoom list only
+/// app windows, not tool windows). Ace stays reachable via tray + shortcut.
+/// Applied to the main window and to the file-preview window when it exists.
 #[command]
 pub fn set_capture_hidden(window: WebviewWindow, hidden: bool) -> Result<(), String> {
+    STEALTH.store(hidden, Ordering::Relaxed);
+    {
+        use tauri::Manager;
+        if let Some(preview) = window.app_handle().get_webview_window("file-preview") {
+            if preview.label() != window.label() {
+                let _ = apply_current_stealth(&preview);
+            }
+        }
+    }
+
     #[cfg(target_os = "windows")]
     {
         windows_impl::set_capture_hidden(&window, hidden).map_err(|e| e.to_string())?;
@@ -57,8 +95,9 @@ mod windows_impl {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowDisplayAffinity,
-        SetWindowLongPtrW, GWL_EXSTYLE, LWA_ALPHA, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
-        WS_EX_LAYERED,
+        SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, LWA_ALPHA, SWP_FRAMECHANGED,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WDA_EXCLUDEFROMCAPTURE,
+        WDA_NONE, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
     };
 
     fn hwnd(window: &WebviewWindow) -> Result<HWND, String> {
@@ -89,7 +128,28 @@ mod windows_impl {
         };
         unsafe {
             SetWindowDisplayAffinity(hwnd, affinity).map_err(|e| e.to_string())?;
+
+            // Tool-window style: no taskbar button, not in Alt+Tab, and skipped
+            // by WebRTC's window enumeration (Chrome's "Window" share tab).
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let tool = WS_EX_TOOLWINDOW.0 as isize;
+            let app = WS_EX_APPWINDOW.0 as isize;
+            let new_ex = if hidden { (ex | tool) & !app } else { ex & !tool };
+            if new_ex != ex {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex);
+                let _ = SetWindowPos(
+                    hwnd,
+                    HWND::default(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+            }
         }
+        // The shell caches taskbar tabs; update it directly too.
+        let _ = window.set_skip_taskbar(hidden);
         Ok(())
     }
 }

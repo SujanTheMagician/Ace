@@ -131,7 +131,7 @@ pub async fn open_file_preview(
         return Ok(());
     }
 
-    WebviewWindowBuilder::new(&app, "file-preview", WebviewUrl::App("index.html".into()))
+    let preview = WebviewWindowBuilder::new(&app, "file-preview", WebviewUrl::App("index.html".into()))
         .title(format!("{name} — Ace"))
         .inner_size(820.0, 620.0)
         .min_inner_size(420.0, 320.0)
@@ -139,6 +139,8 @@ pub async fn open_file_preview(
         .decorations(false)
         .build()
         .map_err(|e| format!("failed to open preview window: {e}"))?;
+    // Follow the main window's stealth state.
+    let _ = crate::window::effects::apply_current_stealth(&preview);
     Ok(())
 }
 

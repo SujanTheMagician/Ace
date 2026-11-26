@@ -99,7 +99,8 @@ fn set_click_through(app: tauri::AppHandle, enabled: bool) {
 
 fn show_main_window(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window("main") else { return };
-    let _ = window.set_skip_taskbar(false);
+    // Taskbar presence is owned by the stealth setting (set_capture_hidden), so
+    // showing the window doesn't re-add a taskbar button.
     let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_focus();
@@ -107,9 +108,8 @@ fn show_main_window(app: &tauri::AppHandle) {
 
 fn hide_main_window(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window("main") else { return };
+    // A hidden window has no taskbar button; Ace stays reachable from the tray.
     let _ = window.hide();
-    // Park it in the tray only: drop the taskbar button while hidden.
-    let _ = window.set_skip_taskbar(true);
 }
 
 fn toggle_main_window(app: &tauri::AppHandle) {

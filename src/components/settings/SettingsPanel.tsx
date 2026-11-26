@@ -325,7 +325,7 @@ export function SettingsPanel() {
                 <div className="flex flex-col">
                   <span className="text-xs font-medium text-white/90">Hide from screen capture</span>
                   <span className="text-[10px] text-white/40">
-                    Stay invisible in screenshots and shares
+                    Invisible in screenshots and shares, off the taskbar — open from the tray
                   </span>
                 </div>
                 <input
